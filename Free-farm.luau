@@ -113,7 +113,7 @@ local RootPart = Character:WaitForChild("HumanoidRootPart")
 
 local CONFIG = {
     DirectSpeed   = 20,   -- скорость, когда путь свободен
-    NoclipSpeed   = 4,    -- скорость при noclip (медленно, чтобы античит не палил)
+    NoclipSpeed   = 6,    -- скорость при noclip (медленно, чтобы античит не палил)
     ApprochSpeed  = 8,    -- скорость на подлёте к цели (плавное торможение)
     SlowdownDist  = 10,   -- за сколько studs начинать замедляться
     ObstacleDist  = 6,    -- дистанция проверки препятствия
