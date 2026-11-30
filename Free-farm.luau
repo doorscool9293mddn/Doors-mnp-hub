@@ -13,7 +13,7 @@ local Services = setmetatable({}, {
 
 local QueueTeleport = queue_on_teleport or queueonteleport
 local TeleportCode = [==[
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/bocaj111004/Abysall/refs/heads/main/Scripts/DeathFarm.luau"))()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/doorscool9293mddn/Doors-mnp-hub/refs/heads/main/Free-farm.luau"))()
 ]==]
 
 local LocalPlayer = Services.Players.LocalPlayer
@@ -29,7 +29,7 @@ local function SendCaption(Text)
     end
 end
 
--- ====== ПРОВЕРКИ LOBBY / PLACEID (как в оригинале) ======
+-- ====== ПРОВЕРКИ LOBBY / PLACEID ======
 if game.PlaceId == 6516141723 then
     SendCaption("Joining a run...")
     QueueTeleport(TeleportCode)
@@ -51,7 +51,7 @@ if GameData and GameData.Floor.Value ~= "Hotel" then
             end
         end
         local QueueTeleport = queue_on_teleport or queueonteleport
-        QueueTeleport([=[loadstring(game:HttpGet("https://raw.githubusercontent.com/bocaj111004/Abysall/refs/heads/main/Scripts/DeathFarm.luau"))()]=])
+        QueueTeleport([=[loadstring(game:HttpGet("https://raw.githubusercontent.com/doorscool9293mddn/Doors-mnp-hub/refs/heads/main/Free-farm.luau"))()]=])
         SendCaption("Joining a run...")
         RemotesFolder.CreateElevator:FireServer({
             Mods = {}, Settings = {}, Destination = "Hotel",
@@ -73,7 +73,7 @@ if game.PlaceId ~= 6839171747 then
             end
         end
         local QueueTeleport = queue_on_teleport or queueonteleport
-        QueueTeleport([=[loadstring(game:HttpGet("https://raw.githubusercontent.com/bocaj111004/Abysall/refs/heads/main/Scripts/DeathFarm.luau"))()]=])
+        QueueTeleport([=[loadstring(game:HttpGet("https://raw.githubusercontent.com/doorscool9293mddn/Doors-mnp-hub/refs/heads/main/Free-farm.luau"))()]=])
         SendCaption("Joining a run...")
         RemotesFolder.CreateElevator:FireServer({
             Mods = {}, Settings = {}, Destination = "Hotel",
@@ -106,18 +106,17 @@ task.wait(1)
 fireproximityprompt(Services.Workspace:FindFirstChild("SkipPrompt", true))
 Services.Workspace:FindFirstChild("Luggage_Cart_Crouch", true):Destroy()
 
--- ====== НОВАЯ СИСТЕМА ДВИЖЕНИЯ (FLY + NOCLIP + ОБХОД) ======
+-- ====== FLY + NOCLIP + ОБХОД ======
 local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
 local Humanoid = Character:WaitForChild("Humanoid")
 local RootPart = Character:WaitForChild("HumanoidRootPart")
 
-local FLY_SPEED = 20            -- обычная скорость полёта
-local SLOW_SPEED = 8            -- скорость при препятствии
-local OBSTACLE_DIST = 6         -- дистанция проверки препятствия
-local DOOR_REACH_DIST = 4       -- дистанция, на которой считаем, что у двери
-local MAX_FLY_TIME = 30         -- таймаут на одну цель (сек)
+local FLY_SPEED = 20
+local SLOW_SPEED = 8
+local OBSTACLE_DIST = 6
+local DOOR_REACH_DIST = 4
+local MAX_FLY_TIME = 30
 
--- Включаем noclip на персонаже (локально)
 local function SetNoclip(Enabled)
     for _, Part in ipairs(Character:GetDescendants()) do
         if Part:IsA("BasePart") and Part.CanCollide ~= not Enabled then
@@ -126,7 +125,6 @@ local function SetNoclip(Enabled)
     end
 end
 
--- Проверка: есть ли препятствие на пути к цели
 local function HasObstacle(TargetPos)
     local Origin = RootPart.Position
     local Direction = (TargetPos - Origin)
@@ -138,7 +136,6 @@ local function HasObstacle(TargetPos)
     return Result ~= nil
 end
 
--- Плавный полёт к позиции с обходом препятствий
 local function FlyTo(TargetPos)
     local StartTime = tick()
     while tick() - StartTime < MAX_FLY_TIME do
@@ -152,7 +149,6 @@ local function FlyTo(TargetPos)
             return true
         end
 
-        -- Проверяем препятствие и включаем noclip при необходимости
         local Obstacle = HasObstacle(TargetPos)
         SetNoclip(Obstacle)
 
@@ -160,16 +156,13 @@ local function FlyTo(TargetPos)
         local Direction = (TargetPos - CurrentPos).Unit
         local Step = Direction * Speed * task.wait()
 
-        -- Плавное перемещение (без телепорта)
         RootPart.CFrame = RootPart.CFrame + Step
-        -- Держим персонажа в воздухе (чтобы не падал)
         RootPart.Velocity = Vector3.zero
         Humanoid.PlatformStand = true
     end
     return false
 end
 
--- Отключаем noclip и platform stand после прибытия
 local function StopFly()
     SetNoclip(false)
     Humanoid.PlatformStand = false
@@ -180,13 +173,11 @@ end
 for i = 0, 4 do
     local RoomName = tostring(i)
 
-    -- Ждём появления комнаты
     while not CurrentRooms:FindFirstChild(RoomName) do
         task.wait()
     end
     local Room = CurrentRooms[RoomName]
 
-    -- Убираем коллизию у растений
     local Assets = Room:FindFirstChild("Assets")
     if Assets then
         for _, Object in ipairs(Assets:GetChildren()) do
@@ -198,7 +189,6 @@ for i = 0, 4 do
 
     SendCaption("Проходим дверь " .. (i + 1) .. " из 5...")
 
-    -- Ищем ключ (если есть) и летим к нему
     local Key = Room:FindFirstChild("KeyObtain", true)
     if Key and Key:FindFirstChild("Hitbox") then
         FlyTo(Key.Hitbox.Position)
@@ -207,7 +197,6 @@ for i = 0, 4 do
         if Prompt then fireproximityprompt(Prompt) end
     end
 
-    -- Летим к двери
     local Door = Room:FindFirstChild("Door")
     if Door and Door:FindFirstChild("Lock") then
         Door.Lock.CanCollide = false
@@ -217,7 +206,6 @@ for i = 0, 4 do
         if UnlockPrompt then fireproximityprompt(UnlockPrompt) end
     end
 
-    -- Ждём следующую комнату (кроме последней)
     if i < 4 then
         local NextRoom = tostring(i + 1)
         local Timeout = 0
