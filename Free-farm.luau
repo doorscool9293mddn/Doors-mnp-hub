@@ -111,17 +111,16 @@ local Humanoid = Character:WaitForChild("Humanoid")
 local RootPart = Character:WaitForChild("HumanoidRootPart")
 
 local CONFIG = {
-    DirectSpeed   = 20,
-    NoclipSpeed   = 4,
-    ApprochSpeed  = 6,
-    SlowdownDist  = 10,
-    ObstacleDist  = 6,
-    ReachDist     = 4,
-    MaxFlyTime    = 30,
-    WaypointStep  = 8,
-    MaxWaypoints  = 12,
+    DirectSpeed   = 20,   -- скорость, когда путь свободен
+    NoclipSpeed   = 4,    -- скорость при noclip (медленно, чтобы античит не палил)
+    ApprochSpeed  = 6,    -- скорость на подлёте к цели
+    SlowdownDist  = 10,   -- за сколько studs начинать замедляться
+    ObstacleDist  = 6,    -- дистанция проверки препятствия
+    ReachDist     = 4,    -- дистанция «дошёл до цели»
+    MaxFlyTime    = 30,   -- таймаут на одну цель
 }
 
+-- ====== NOCLIP ======
 local function SetNoclip(Enabled)
     for _, Part in ipairs(Character:GetDescendants()) do
         if Part:IsA("BasePart") and Part.CanCollide ~= not Enabled then
@@ -130,6 +129,7 @@ local function SetNoclip(Enabled)
     end
 end
 
+-- ====== ПРОВЕРКА ПРЕПЯТСТВИЯ ======
 local function HasObstacle(FromPos, ToPos)
     local Direction = ToPos - FromPos
     if Direction.Magnitude < 0.1 then return false end
@@ -140,75 +140,18 @@ local function HasObstacle(FromPos, ToPos)
     return Result ~= nil
 end
 
-local function BuildPath(FromPos, TargetPos, Room)
-    if not HasObstacle(FromPos, TargetPos) then
-        return { TargetPos }
-    end
-
-    local Waypoints = {}
-    local Direction = (TargetPos - FromPos)
-    local Distance = Direction.Magnitude
-    if Distance < CONFIG.WaypointStep then
-        return { TargetPos }
-    end
-
-    local UnitDir = Direction.Unit
-    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X)
-
-    local Offsets = {
-        Perp * CONFIG.WaypointStep,
-        -Perp * CONFIG.WaypointStep,
-        Perp * CONFIG.WaypointStep * 2,
-        -Perp * CONFIG.WaypointStep * 2,
-    }
-
-    for _, Offset in ipairs(Offsets) do
-        local Steps = math.ceil(Distance / CONFIG.WaypointStep)
-        local Candidate = {}
-        local Valid = true
-
-        for S = 1, math.min(Steps, CONFIG.MaxWaypoints) do
-            local T = S / Steps
-            local Point = FromPos:Lerp(TargetPos, T) + Offset * math.sin(T * math.pi)
-            local RayParams = RaycastParams.new()
-            RayParams.FilterType = Enum.RaycastFilterType.Exclude
-            RayParams.FilterDescendantsInstances = { Character }
-            local Hit = Services.Workspace:Raycast(Point + Vector3.new(0, 5, 0), Vector3.new(0, -10, 0), RayParams)
-            if Hit and Hit.Instance.CanCollide then
-                Valid = false
-                break
-            end
-            table.insert(Candidate, Point)
-        end
-
-        if Valid and #Candidate > 0 then
-            table.insert(Candidate, TargetPos)
-            return Candidate
-        end
-    end
-
-    return { TargetPos }
-end
-
-local function FlyPath(Waypoints)
-    local Index = 1
+-- ====== ПРЯМОЙ ПОЛЁТ К ЦЕЛИ ======
+local function FlyTo(TargetPos)
     local StartTime = tick()
-
-    while Index <= #Waypoints do
+    while tick() - StartTime < CONFIG.MaxFlyTime do
         if not Character or not Character.Parent or Humanoid.Health <= 0 then
             return false
         end
-        if tick() - StartTime > CONFIG.MaxFlyTime * #Waypoints then
-            return false
-        end
 
-        local TargetPos = Waypoints[Index]
         local CurrentPos = RootPart.Position
         local Distance = (TargetPos - CurrentPos).Magnitude
-
         if Distance <= CONFIG.ReachDist then
-            Index = Index + 1
-            continue
+            return true
         end
 
         local Obstacle = HasObstacle(CurrentPos, TargetPos)
@@ -230,11 +173,13 @@ local function FlyPath(Waypoints)
         RootPart.Velocity = Vector3.zero
         Humanoid.PlatformStand = true
     end
+    return false
+end
 
+local function StopFly()
     SetNoclip(false)
     Humanoid.PlatformStand = false
     RootPart.Velocity = Vector3.zero
-    return true
 end
 
 -- ====== ПРОХОЖДЕНИЕ 5 ДВЕРЕЙ ======
@@ -257,45 +202,21 @@ for i = 0, 4 do
 
     SendCaption("Проходим дверь " .. (i + 1) .. " из 5...")
 
-    -- 1. Ключ (если есть)
+    -- 1. Ключ (если есть) — прямой полёт
     local Key = Room:FindFirstChild("KeyObtain", true)
     if Key and Key:FindFirstChild("Hitbox") then
-        if i == 0 then
-            -- Комната 0: прямой полёт к ключу
-            local StartTime = tick()
-            while tick() - StartTime < CONFIG.MaxFlyTime do
-                if not Character or not Character.Parent or Humanoid.Health <= 0 then break end
-                local CurrentPos = RootPart.Position
-                local Distance = (Key.Hitbox.Position - CurrentPos).Magnitude
-                if Distance <= CONFIG.ReachDist then break end
-
-                local Obstacle = HasObstacle(CurrentPos, Key.Hitbox.Position)
-                SetNoclip(Obstacle)
-
-                local Speed = Obstacle and CONFIG.NoclipSpeed
-                    or (Distance < CONFIG.SlowdownDist and CONFIG.ApprochSpeed or CONFIG.DirectSpeed)
-                local Direction = (Key.Hitbox.Position - CurrentPos).Unit
-                RootPart.CFrame = RootPart.CFrame + Direction * Speed * task.wait()
-                RootPart.Velocity = Vector3.zero
-                Humanoid.PlatformStand = true
-            end
-            SetNoclip(false)
-            Humanoid.PlatformStand = false
-            RootPart.Velocity = Vector3.zero
-        else
-            local Path = BuildPath(RootPart.Position, Key.Hitbox.Position, Room)
-            FlyPath(Path)
-        end
+        FlyTo(Key.Hitbox.Position)
+        StopFly()
         local Prompt = Key:FindFirstChild("ModulePrompt", true)
         if Prompt then fireproximityprompt(Prompt) end
     end
 
-    -- 2. Дверь
+    -- 2. Дверь — прямой полёт
     local Door = Room:FindFirstChild("Door")
     if Door and Door:FindFirstChild("Lock") then
         Door.Lock.CanCollide = false
-        local Path = BuildPath(RootPart.Position, Door.Lock.Position, Room)
-        FlyPath(Path)
+        FlyTo(Door.Lock.Position)
+        StopFly()
         local UnlockPrompt = Door:FindFirstChild("UnlockPrompt", true)
         if UnlockPrompt then fireproximityprompt(UnlockPrompt) end
     end
