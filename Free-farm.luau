@@ -106,17 +106,24 @@ task.wait(1)
 fireproximityprompt(Services.Workspace:FindFirstChild("SkipPrompt", true))
 Services.Workspace:FindFirstChild("Luggage_Cart_Crouch", true):Destroy()
 
--- ====== FLY + NOCLIP + ОБХОД ======
+-- ====== НАСТРОЙКИ ДВИЖЕНИЯ ======
 local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
 local Humanoid = Character:WaitForChild("Humanoid")
 local RootPart = Character:WaitForChild("HumanoidRootPart")
 
-local FLY_SPEED = 20
-local SLOW_SPEED = 8
-local OBSTACLE_DIST = 6
-local DOOR_REACH_DIST = 4
-local MAX_FLY_TIME = 30
+local CONFIG = {
+    DirectSpeed   = 20,   -- скорость, когда путь свободен
+    NoclipSpeed   = 6,    -- скорость при noclip (медленно, чтобы античит не палил)
+    ApprochSpeed  = 8,    -- скорость на подлёте к цели (плавное торможение)
+    SlowdownDist  = 10,   -- за сколько studs начинать замедляться
+    ObstacleDist  = 6,    -- дистанция проверки препятствия
+    ReachDist     = 4,    -- дистанция «дошёл до цели»
+    MaxFlyTime    = 30,   -- таймаут на одну цель
+    WaypointStep  = 8,    -- шаг между waypoints при обходе
+    MaxWaypoints  = 12,   -- максимум waypoints на путь
+}
 
+-- ====== NOCLIP ======
 local function SetNoclip(Enabled)
     for _, Part in ipairs(Character:GetDescendants()) do
         if Part:IsA("BasePart") and Part.CanCollide ~= not Enabled then
@@ -125,34 +132,110 @@ local function SetNoclip(Enabled)
     end
 end
 
-local function HasObstacle(TargetPos)
-    local Origin = RootPart.Position
-    local Direction = (TargetPos - Origin)
+-- ====== ПРОВЕРКА ПРЕПЯТСТВИЯ ======
+local function HasObstacle(FromPos, ToPos)
+    local Direction = ToPos - FromPos
     if Direction.Magnitude < 0.1 then return false end
     local RayParams = RaycastParams.new()
     RayParams.FilterType = Enum.RaycastFilterType.Exclude
     RayParams.FilterDescendantsInstances = { Character }
-    local Result = Services.Workspace:Raycast(Origin, Direction.Unit * OBSTACLE_DIST, RayParams)
+    local Result = Services.Workspace:Raycast(FromPos, Direction.Unit * CONFIG.ObstacleDist, RayParams)
     return Result ~= nil
 end
 
-local function FlyTo(TargetPos)
+-- ====== ПОСТРОЕНИЕ ПУТИ ПО ФОРМЕ КОМНАТЫ ======
+-- Если прямой путь свободен — возвращаем { TargetPos }.
+-- Если нет — строим waypoints вдоль стен/коридоров, обходя препятствие.
+local function BuildPath(FromPos, TargetPos, Room)
+    -- 1. Прямой путь
+    if not HasObstacle(FromPos, TargetPos) then
+        return { TargetPos }
+    end
+
+    -- 2. Пытаемся найти обход через точки комнаты
+    local Waypoints = {}
+    local Direction = (TargetPos - FromPos)
+    local Distance = Direction.Magnitude
+    if Distance < CONFIG.WaypointStep then
+        return { TargetPos }
+    end
+
+    local UnitDir = Direction.Unit
+    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X) -- перпендикуляр в горизонтали
+
+    -- Пробуем смещения влево/вправо от прямой
+    local Offsets = {
+        Perp * CONFIG.WaypointStep,
+        -Perp * CONFIG.WaypointStep,
+        Perp * CONFIG.WaypointStep * 2,
+        -Perp * CONFIG.WaypointStep * 2,
+    }
+
+    for _, Offset in ipairs(Offsets) do
+        local Steps = math.ceil(Distance / CONFIG.WaypointStep)
+        local Candidate = {}
+        local Valid = true
+
+        for S = 1, math.min(Steps, CONFIG.MaxWaypoints) do
+            local T = S / Steps
+            local Point = FromPos:Lerp(TargetPos, T) + Offset * math.sin(T * math.pi)
+            -- Проверяем, что точка не внутри стены
+            local RayParams = RaycastParams.new()
+            RayParams.FilterType = Enum.RaycastFilterType.Exclude
+            RayParams.FilterDescendantsInstances = { Character }
+            local Hit = Services.Workspace:Raycast(Point + Vector3.new(0, 5, 0), Vector3.new(0, -10, 0), RayParams)
+            if Hit and Hit.Instance.CanCollide then
+                Valid = false
+                break
+            end
+            table.insert(Candidate, Point)
+        end
+
+        if Valid and #Candidate > 0 then
+            table.insert(Candidate, TargetPos)
+            return Candidate
+        end
+    end
+
+    -- 3. Fallback — прямой путь с noclip
+    return { TargetPos }
+end
+
+-- ====== ПОЛЁТ ПО ПУТИ ======
+local function FlyPath(Waypoints)
+    local Index = 1
     local StartTime = tick()
-    while tick() - StartTime < MAX_FLY_TIME do
+
+    while Index <= #Waypoints do
         if not Character or not Character.Parent or Humanoid.Health <= 0 then
             return false
         end
-
-        local CurrentPos = RootPart.Position
-        local Distance = (TargetPos - CurrentPos).Magnitude
-        if Distance <= DOOR_REACH_DIST then
-            return true
+        if tick() - StartTime > CONFIG.MaxFlyTime * #Waypoints then
+            return false
         end
 
-        local Obstacle = HasObstacle(TargetPos)
+        local TargetPos = Waypoints[Index]
+        local CurrentPos = RootPart.Position
+        local Distance = (TargetPos - CurrentPos).Magnitude
+
+        if Distance <= CONFIG.ReachDist then
+            Index = Index + 1
+            continue
+        end
+
+        local Obstacle = HasObstacle(CurrentPos, TargetPos)
         SetNoclip(Obstacle)
 
-        local Speed = Obstacle and SLOW_SPEED or FLY_SPEED
+        -- Адаптивная скорость: замедляемся у цели и при noclip
+        local Speed
+        if Obstacle then
+            Speed = CONFIG.NoclipSpeed
+        elseif Distance < CONFIG.SlowdownDist then
+            Speed = CONFIG.ApprochSpeed
+        else
+            Speed = CONFIG.DirectSpeed
+        end
+
         local Direction = (TargetPos - CurrentPos).Unit
         local Step = Direction * Speed * task.wait()
 
@@ -160,13 +243,11 @@ local function FlyTo(TargetPos)
         RootPart.Velocity = Vector3.zero
         Humanoid.PlatformStand = true
     end
-    return false
-end
 
-local function StopFly()
     SetNoclip(false)
     Humanoid.PlatformStand = false
     RootPart.Velocity = Vector3.zero
+    return true
 end
 
 -- ====== ПРОХОЖДЕНИЕ 5 ДВЕРЕЙ ======
@@ -178,6 +259,7 @@ for i = 0, 4 do
     end
     local Room = CurrentRooms[RoomName]
 
+    -- Убираем коллизию у растений
     local Assets = Room:FindFirstChild("Assets")
     if Assets then
         for _, Object in ipairs(Assets:GetChildren()) do
@@ -189,23 +271,26 @@ for i = 0, 4 do
 
     SendCaption("Проходим дверь " .. (i + 1) .. " из 5...")
 
+    -- 1. Ключ (если есть)
     local Key = Room:FindFirstChild("KeyObtain", true)
     if Key and Key:FindFirstChild("Hitbox") then
-        FlyTo(Key.Hitbox.Position)
-        StopFly()
+        local Path = BuildPath(RootPart.Position, Key.Hitbox.Position, Room)
+        FlyPath(Path)
         local Prompt = Key:FindFirstChild("ModulePrompt", true)
         if Prompt then fireproximityprompt(Prompt) end
     end
 
+    -- 2. Дверь
     local Door = Room:FindFirstChild("Door")
     if Door and Door:FindFirstChild("Lock") then
         Door.Lock.CanCollide = false
-        FlyTo(Door.Lock.Position)
-        StopFly()
+        local Path = BuildPath(RootPart.Position, Door.Lock.Position, Room)
+        FlyPath(Path)
         local UnlockPrompt = Door:FindFirstChild("UnlockPrompt", true)
         if UnlockPrompt then fireproximityprompt(UnlockPrompt) end
     end
 
+    -- 3. Ждём следующую комнату
     if i < 4 then
         local NextRoom = tostring(i + 1)
         local Timeout = 0
