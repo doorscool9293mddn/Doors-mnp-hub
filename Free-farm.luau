@@ -2,7 +2,8 @@ while not game:IsLoaded() do
     task.wait(1)
 end
 
-print("Abysall Hub death farm for DOORS")
+print("Abysall Hub death farm for DOORS, created by FireBacon (bocaj111004)")
+print("dsc.gg/abysallhub")
 
 local Services = setmetatable({}, {
     __index = function(self, Key)
@@ -22,9 +23,9 @@ local GameData = Services.ReplicatedStorage:FindFirstChild("GameData")
 
 local function SendCaption(Text)
     if firesignal then
-        firesignal(RemotesFolder.Caption.OnClientEvent, "[Farm] " .. Text)
+        firesignal(RemotesFolder.Caption.OnClientEvent, "[Abysall Hub] " .. Text)
     else
-        RemotesFolder.CaptionClient:Fire("[Farm] " .. Text)
+        RemotesFolder.CaptionClient:Fire("[Abysall Hub] " .. Text)
     end
 end
 
@@ -44,9 +45,9 @@ if GameData and GameData.Floor.Value ~= "Hotel" then
         local RemotesFolder = game:GetService("ReplicatedStorage").RemotesFolder
         local function SendCaption(Text)
             if firesignal then
-                firesignal(RemotesFolder.Caption.OnClientEvent, "[Farm] " .. Text)
+                firesignal(RemotesFolder.Caption.OnClientEvent, "[Abysall Hub] " .. Text)
             else
-                RemotesFolder.CaptionClient:Fire("[Farm] " .. Text)
+                RemotesFolder.CaptionClient:Fire("[Abysall Hub] " .. Text)
             end
         end
         local QueueTeleport = queue_on_teleport or queueonteleport
@@ -66,9 +67,9 @@ if game.PlaceId ~= 6839171747 then
         local RemotesFolder = game:GetService("ReplicatedStorage").RemotesFolder
         local function SendCaption(Text)
             if firesignal then
-                firesignal(RemotesFolder.Caption.OnClientEvent, "[Farm] " .. Text)
+                firesignal(RemotesFolder.Caption.OnClientEvent, "[Abysall Hub] " .. Text)
             else
-                RemotesFolder.CaptionClient:Fire("[Farm] " .. Text)
+                RemotesFolder.CaptionClient:Fire("[Abysall Hub] " .. Text)
             end
         end
         local QueueTeleport = queue_on_teleport or queueonteleport
@@ -113,11 +114,13 @@ local RootPart = Character:WaitForChild("HumanoidRootPart")
 local CONFIG = {
     DirectSpeed   = 20,   -- скорость, когда путь свободен
     NoclipSpeed   = 4,    -- скорость при noclip (медленно, чтобы античит не палил)
-    ApprochSpeed  = 6,    -- скорость на подлёте к цели
+    ApprochSpeed  = 8,    -- скорость на подлёте к цели (плавное торможение)
     SlowdownDist  = 10,   -- за сколько studs начинать замедляться
     ObstacleDist  = 6,    -- дистанция проверки препятствия
     ReachDist     = 4,    -- дистанция «дошёл до цели»
     MaxFlyTime    = 30,   -- таймаут на одну цель
+    WaypointStep  = 8,    -- шаг между waypoints при обходе
+    MaxWaypoints  = 12,   -- максимум waypoints на путь
 }
 
 -- ====== NOCLIP ======
@@ -140,18 +143,77 @@ local function HasObstacle(FromPos, ToPos)
     return Result ~= nil
 end
 
--- ====== ПРЯМОЙ ПОЛЁТ К ЦЕЛИ ======
-local function FlyTo(TargetPos)
+-- ====== ПОСТРОЕНИЕ ПУТИ ПО ФОРМЕ КОМНАТЫ ======
+local function BuildPath(FromPos, TargetPos, Room)
+    if not HasObstacle(FromPos, TargetPos) then
+        return { TargetPos }
+    end
+
+    local Waypoints = {}
+    local Direction = (TargetPos - FromPos)
+    local Distance = Direction.Magnitude
+    if Distance < CONFIG.WaypointStep then
+        return { TargetPos }
+    end
+
+    local UnitDir = Direction.Unit
+    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X)
+
+    local Offsets = {
+        Perp * CONFIG.WaypointStep,
+        -Perp * CONFIG.WaypointStep,
+        Perp * CONFIG.WaypointStep * 2,
+        -Perp * CONFIG.WaypointStep * 2,
+    }
+
+    for _, Offset in ipairs(Offsets) do
+        local Steps = math.ceil(Distance / CONFIG.WaypointStep)
+        local Candidate = {}
+        local Valid = true
+
+        for S = 1, math.min(Steps, CONFIG.MaxWaypoints) do
+            local T = S / Steps
+            local Point = FromPos:Lerp(TargetPos, T) + Offset * math.sin(T * math.pi)
+            local RayParams = RaycastParams.new()
+            RayParams.FilterType = Enum.RaycastFilterType.Exclude
+            RayParams.FilterDescendantsInstances = { Character }
+            local Hit = Services.Workspace:Raycast(Point + Vector3.new(0, 5, 0), Vector3.new(0, -10, 0), RayParams)
+            if Hit and Hit.Instance.CanCollide then
+                Valid = false
+                break
+            end
+            table.insert(Candidate, Point)
+        end
+
+        if Valid and #Candidate > 0 then
+            table.insert(Candidate, TargetPos)
+            return Candidate
+        end
+    end
+
+    return { TargetPos }
+end
+
+-- ====== ПОЛЁТ ПО ПУТИ ======
+local function FlyPath(Waypoints)
+    local Index = 1
     local StartTime = tick()
-    while tick() - StartTime < CONFIG.MaxFlyTime do
+
+    while Index <= #Waypoints do
         if not Character or not Character.Parent or Humanoid.Health <= 0 then
             return false
         end
+        if tick() - StartTime > CONFIG.MaxFlyTime * #Waypoints then
+            return false
+        end
 
+        local TargetPos = Waypoints[Index]
         local CurrentPos = RootPart.Position
         local Distance = (TargetPos - CurrentPos).Magnitude
+
         if Distance <= CONFIG.ReachDist then
-            return true
+            Index = Index + 1
+            continue
         end
 
         local Obstacle = HasObstacle(CurrentPos, TargetPos)
@@ -173,13 +235,11 @@ local function FlyTo(TargetPos)
         RootPart.Velocity = Vector3.zero
         Humanoid.PlatformStand = true
     end
-    return false
-end
 
-local function StopFly()
     SetNoclip(false)
     Humanoid.PlatformStand = false
     RootPart.Velocity = Vector3.zero
+    return true
 end
 
 -- ====== ПРОХОЖДЕНИЕ 5 ДВЕРЕЙ ======
@@ -202,26 +262,23 @@ for i = 0, 4 do
 
     SendCaption("Проходим дверь " .. (i + 1) .. " из 5...")
 
-    -- 1. Ключ (если есть) — прямой полёт
     local Key = Room:FindFirstChild("KeyObtain", true)
     if Key and Key:FindFirstChild("Hitbox") then
-        FlyTo(Key.Hitbox.Position)
-        StopFly()
+        local Path = BuildPath(RootPart.Position, Key.Hitbox.Position, Room)
+        FlyPath(Path)
         local Prompt = Key:FindFirstChild("ModulePrompt", true)
         if Prompt then fireproximityprompt(Prompt) end
     end
 
-    -- 2. Дверь — прямой полёт
     local Door = Room:FindFirstChild("Door")
     if Door and Door:FindFirstChild("Lock") then
         Door.Lock.CanCollide = false
-        FlyTo(Door.Lock.Position)
-        StopFly()
+        local Path = BuildPath(RootPart.Position, Door.Lock.Position, Room)
+        FlyPath(Path)
         local UnlockPrompt = Door:FindFirstChild("UnlockPrompt", true)
         if UnlockPrompt then fireproximityprompt(UnlockPrompt) end
     end
 
-    -- 3. Ждём следующую комнату
     if i < 4 then
         local NextRoom = tostring(i + 1)
         local Timeout = 0
@@ -239,7 +296,6 @@ end
 SendCaption("Прошли 5 дверей, умираем...")
 task.wait(1)
 
--- ====== СМЕРТЬ + ПЕРЕЗАПУСК ======
 if replicatesignal then
     replicatesignal(LocalPlayer.Kill)
 else
