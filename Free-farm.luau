@@ -144,11 +144,15 @@ local function HasObstacle(FromPos, ToPos)
 end
 
 -- ====== ПОСТРОЕНИЕ ПУТИ ПО ФОРМЕ КОМНАТЫ ======
+-- Если прямой путь свободен — возвращаем { TargetPos }.
+-- Если нет — строим waypoints вдоль стен/коридоров, обходя препятствие.
 local function BuildPath(FromPos, TargetPos, Room)
+    -- 1. Прямой путь
     if not HasObstacle(FromPos, TargetPos) then
         return { TargetPos }
     end
 
+    -- 2. Пытаемся найти обход через точки комнаты
     local Waypoints = {}
     local Direction = (TargetPos - FromPos)
     local Distance = Direction.Magnitude
@@ -157,8 +161,9 @@ local function BuildPath(FromPos, TargetPos, Room)
     end
 
     local UnitDir = Direction.Unit
-    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X)
+    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X) -- перпендикуляр в горизонтали
 
+    -- Пробуем смещения влево/вправо от прямой
     local Offsets = {
         Perp * CONFIG.WaypointStep,
         -Perp * CONFIG.WaypointStep,
@@ -174,6 +179,7 @@ local function BuildPath(FromPos, TargetPos, Room)
         for S = 1, math.min(Steps, CONFIG.MaxWaypoints) do
             local T = S / Steps
             local Point = FromPos:Lerp(TargetPos, T) + Offset * math.sin(T * math.pi)
+            -- Проверяем, что точка не внутри стены
             local RayParams = RaycastParams.new()
             RayParams.FilterType = Enum.RaycastFilterType.Exclude
             RayParams.FilterDescendantsInstances = { Character }
@@ -191,6 +197,7 @@ local function BuildPath(FromPos, TargetPos, Room)
         end
     end
 
+    -- 3. Fallback — прямой путь с noclip
     return { TargetPos }
 end
 
@@ -219,6 +226,7 @@ local function FlyPath(Waypoints)
         local Obstacle = HasObstacle(CurrentPos, TargetPos)
         SetNoclip(Obstacle)
 
+        -- Адаптивная скорость: замедляемся у цели и при noclip
         local Speed
         if Obstacle then
             Speed = CONFIG.NoclipSpeed
@@ -251,6 +259,7 @@ for i = 0, 4 do
     end
     local Room = CurrentRooms[RoomName]
 
+    -- Убираем коллизию у растений
     local Assets = Room:FindFirstChild("Assets")
     if Assets then
         for _, Object in ipairs(Assets:GetChildren()) do
@@ -262,6 +271,7 @@ for i = 0, 4 do
 
     SendCaption("Проходим дверь " .. (i + 1) .. " из 5...")
 
+    -- 1. Ключ (если есть)
     local Key = Room:FindFirstChild("KeyObtain", true)
     if Key and Key:FindFirstChild("Hitbox") then
         local Path = BuildPath(RootPart.Position, Key.Hitbox.Position, Room)
@@ -270,6 +280,7 @@ for i = 0, 4 do
         if Prompt then fireproximityprompt(Prompt) end
     end
 
+    -- 2. Дверь
     local Door = Room:FindFirstChild("Door")
     if Door and Door:FindFirstChild("Lock") then
         Door.Lock.CanCollide = false
@@ -279,6 +290,7 @@ for i = 0, 4 do
         if UnlockPrompt then fireproximityprompt(UnlockPrompt) end
     end
 
+    -- 3. Ждём следующую комнату
     if i < 4 then
         local NextRoom = tostring(i + 1)
         local Timeout = 0
@@ -296,6 +308,7 @@ end
 SendCaption("Прошли 5 дверей, умираем...")
 task.wait(1)
 
+-- ====== СМЕРТЬ + ПЕРЕЗАПУСК ======
 if replicatesignal then
     replicatesignal(LocalPlayer.Kill)
 else
