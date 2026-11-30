@@ -2,8 +2,7 @@ while not game:IsLoaded() do
     task.wait(1)
 end
 
-print("Abysall Hub death farm for DOORS, created by FireBacon (bocaj111004)")
-print("dsc.gg/abysallhub")
+print("Abysall Hub death farm for DOORS")
 
 local Services = setmetatable({}, {
     __index = function(self, Key)
@@ -23,9 +22,9 @@ local GameData = Services.ReplicatedStorage:FindFirstChild("GameData")
 
 local function SendCaption(Text)
     if firesignal then
-        firesignal(RemotesFolder.Caption.OnClientEvent, "[Abysall Hub] " .. Text)
+        firesignal(RemotesFolder.Caption.OnClientEvent, "[Farm] " .. Text)
     else
-        RemotesFolder.CaptionClient:Fire("[Abysall Hub] " .. Text)
+        RemotesFolder.CaptionClient:Fire("[Farm] " .. Text)
     end
 end
 
@@ -45,9 +44,9 @@ if GameData and GameData.Floor.Value ~= "Hotel" then
         local RemotesFolder = game:GetService("ReplicatedStorage").RemotesFolder
         local function SendCaption(Text)
             if firesignal then
-                firesignal(RemotesFolder.Caption.OnClientEvent, "[Abysall Hub] " .. Text)
+                firesignal(RemotesFolder.Caption.OnClientEvent, "[Farm] " .. Text)
             else
-                RemotesFolder.CaptionClient:Fire("[Abysall Hub] " .. Text)
+                RemotesFolder.CaptionClient:Fire("[Farm] " .. Text)
             end
         end
         local QueueTeleport = queue_on_teleport or queueonteleport
@@ -67,9 +66,9 @@ if game.PlaceId ~= 6839171747 then
         local RemotesFolder = game:GetService("ReplicatedStorage").RemotesFolder
         local function SendCaption(Text)
             if firesignal then
-                firesignal(RemotesFolder.Caption.OnClientEvent, "[Abysall Hub] " .. Text)
+                firesignal(RemotesFolder.Caption.OnClientEvent, "[Farm] " .. Text)
             else
-                RemotesFolder.CaptionClient:Fire("[Abysall Hub] " .. Text)
+                RemotesFolder.CaptionClient:Fire("[Farm] " .. Text)
             end
         end
         local QueueTeleport = queue_on_teleport or queueonteleport
@@ -112,18 +111,17 @@ local Humanoid = Character:WaitForChild("Humanoid")
 local RootPart = Character:WaitForChild("HumanoidRootPart")
 
 local CONFIG = {
-    DirectSpeed   = 20,   -- скорость, когда путь свободен
-    NoclipSpeed   = 6,    -- скорость при noclip (медленно, чтобы античит не палил)
-    ApprochSpeed  = 8,    -- скорость на подлёте к цели (плавное торможение)
-    SlowdownDist  = 10,   -- за сколько studs начинать замедляться
-    ObstacleDist  = 6,    -- дистанция проверки препятствия
-    ReachDist     = 4,    -- дистанция «дошёл до цели»
-    MaxFlyTime    = 30,   -- таймаут на одну цель
-    WaypointStep  = 8,    -- шаг между waypoints при обходе
-    MaxWaypoints  = 12,   -- максимум waypoints на путь
+    DirectSpeed   = 20,
+    NoclipSpeed   = 4,
+    ApprochSpeed  = 6,
+    SlowdownDist  = 10,
+    ObstacleDist  = 6,
+    ReachDist     = 4,
+    MaxFlyTime    = 30,
+    WaypointStep  = 8,
+    MaxWaypoints  = 12,
 }
 
--- ====== NOCLIP ======
 local function SetNoclip(Enabled)
     for _, Part in ipairs(Character:GetDescendants()) do
         if Part:IsA("BasePart") and Part.CanCollide ~= not Enabled then
@@ -132,7 +130,6 @@ local function SetNoclip(Enabled)
     end
 end
 
--- ====== ПРОВЕРКА ПРЕПЯТСТВИЯ ======
 local function HasObstacle(FromPos, ToPos)
     local Direction = ToPos - FromPos
     if Direction.Magnitude < 0.1 then return false end
@@ -143,16 +140,11 @@ local function HasObstacle(FromPos, ToPos)
     return Result ~= nil
 end
 
--- ====== ПОСТРОЕНИЕ ПУТИ ПО ФОРМЕ КОМНАТЫ ======
--- Если прямой путь свободен — возвращаем { TargetPos }.
--- Если нет — строим waypoints вдоль стен/коридоров, обходя препятствие.
 local function BuildPath(FromPos, TargetPos, Room)
-    -- 1. Прямой путь
     if not HasObstacle(FromPos, TargetPos) then
         return { TargetPos }
     end
 
-    -- 2. Пытаемся найти обход через точки комнаты
     local Waypoints = {}
     local Direction = (TargetPos - FromPos)
     local Distance = Direction.Magnitude
@@ -161,9 +153,8 @@ local function BuildPath(FromPos, TargetPos, Room)
     end
 
     local UnitDir = Direction.Unit
-    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X) -- перпендикуляр в горизонтали
+    local Perp = Vector3.new(-UnitDir.Z, 0, UnitDir.X)
 
-    -- Пробуем смещения влево/вправо от прямой
     local Offsets = {
         Perp * CONFIG.WaypointStep,
         -Perp * CONFIG.WaypointStep,
@@ -179,7 +170,6 @@ local function BuildPath(FromPos, TargetPos, Room)
         for S = 1, math.min(Steps, CONFIG.MaxWaypoints) do
             local T = S / Steps
             local Point = FromPos:Lerp(TargetPos, T) + Offset * math.sin(T * math.pi)
-            -- Проверяем, что точка не внутри стены
             local RayParams = RaycastParams.new()
             RayParams.FilterType = Enum.RaycastFilterType.Exclude
             RayParams.FilterDescendantsInstances = { Character }
@@ -197,11 +187,9 @@ local function BuildPath(FromPos, TargetPos, Room)
         end
     end
 
-    -- 3. Fallback — прямой путь с noclip
     return { TargetPos }
 end
 
--- ====== ПОЛЁТ ПО ПУТИ ======
 local function FlyPath(Waypoints)
     local Index = 1
     local StartTime = tick()
@@ -226,7 +214,6 @@ local function FlyPath(Waypoints)
         local Obstacle = HasObstacle(CurrentPos, TargetPos)
         SetNoclip(Obstacle)
 
-        -- Адаптивная скорость: замедляемся у цели и при noclip
         local Speed
         if Obstacle then
             Speed = CONFIG.NoclipSpeed
@@ -259,7 +246,6 @@ for i = 0, 4 do
     end
     local Room = CurrentRooms[RoomName]
 
-    -- Убираем коллизию у растений
     local Assets = Room:FindFirstChild("Assets")
     if Assets then
         for _, Object in ipairs(Assets:GetChildren()) do
@@ -274,8 +260,32 @@ for i = 0, 4 do
     -- 1. Ключ (если есть)
     local Key = Room:FindFirstChild("KeyObtain", true)
     if Key and Key:FindFirstChild("Hitbox") then
-        local Path = BuildPath(RootPart.Position, Key.Hitbox.Position, Room)
-        FlyPath(Path)
+        if i == 0 then
+            -- Комната 0: прямой полёт к ключу
+            local StartTime = tick()
+            while tick() - StartTime < CONFIG.MaxFlyTime do
+                if not Character or not Character.Parent or Humanoid.Health <= 0 then break end
+                local CurrentPos = RootPart.Position
+                local Distance = (Key.Hitbox.Position - CurrentPos).Magnitude
+                if Distance <= CONFIG.ReachDist then break end
+
+                local Obstacle = HasObstacle(CurrentPos, Key.Hitbox.Position)
+                SetNoclip(Obstacle)
+
+                local Speed = Obstacle and CONFIG.NoclipSpeed
+                    or (Distance < CONFIG.SlowdownDist and CONFIG.ApprochSpeed or CONFIG.DirectSpeed)
+                local Direction = (Key.Hitbox.Position - CurrentPos).Unit
+                RootPart.CFrame = RootPart.CFrame + Direction * Speed * task.wait()
+                RootPart.Velocity = Vector3.zero
+                Humanoid.PlatformStand = true
+            end
+            SetNoclip(false)
+            Humanoid.PlatformStand = false
+            RootPart.Velocity = Vector3.zero
+        else
+            local Path = BuildPath(RootPart.Position, Key.Hitbox.Position, Room)
+            FlyPath(Path)
+        end
         local Prompt = Key:FindFirstChild("ModulePrompt", true)
         if Prompt then fireproximityprompt(Prompt) end
     end
