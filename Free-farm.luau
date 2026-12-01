@@ -3,7 +3,6 @@ while not game:IsLoaded() do
 end
 
 print("Abysall Hub death farm for DOORS, created by FireBacon (bocaj111004)")
-print("dsc.gg/abysallhub")
 
 local Services = setmetatable({}, {
 	__index = function(self, Key)
@@ -179,9 +178,9 @@ end
 -- ===== ОЖИДАНИЕ СМЕРТИ =====
 LocalPlayer:GetAttributeChangedSignal("Alive"):Wait()
 
--- ===== НОВОЕ: ЗАДЕРЖКА 1–1.5 СЕК ПЕРЕД ТЕЛЕПОРТОМ =====
-local DeathDelay = 1 + math.random() * 0.5   -- случайно от 1.0 до 1.5 сек
-SendCaption(string.format("Player has died, rejoining in %.2f sec...", DeathDelay))
+-- ===== ФИКСИРОВАННАЯ ЗАДЕРЖКА 1.3 СЕК =====
+local DeathDelay = 1.3
+SendCaption(string.format("Player has died, rejoining in %.1f sec...", DeathDelay))
 task.wait(DeathDelay)
 
 SendCaption("Joining a new run...")
